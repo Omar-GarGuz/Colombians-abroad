@@ -1,0 +1,2419 @@
+{
+  "datasets": [
+    {
+      "name": "ds_hechos",
+      "displayName": "01 · Hechos mensuales (base)",
+      "queryLines": [
+        "WITH top_historico AS (\n",
+        "  SELECT pais_iso3\n",
+        "  FROM colombianos_exterior.gold.fact_migracion_mensual\n",
+        "  WHERE pais_iso3 <> 'UNK'\n",
+        "  GROUP BY pais_iso3\n",
+        "  ORDER BY SUM(cantidad_registros) DESC\n",
+        "  LIMIT 12\n",
+        ")\n",
+        "SELECT\n",
+        "  f.pais_iso3,\n",
+        "  p.nombre_pais,\n",
+        "  CASE WHEN th.pais_iso3 IS NOT NULL THEN p.nombre_pais ELSE 'OTROS PAÍSES' END AS pais_grupo,\n",
+        "  t.fecha                                     AS fecha_mes,\n",
+        "  t.anio,\n",
+        "  t.mes,\n",
+        "  t.trimestre,\n",
+        "  f.rango_edad,\n",
+        "  CASE f.genero\n",
+        "    WHEN 'FEMENINO'   THEN 'Femenino'\n",
+        "    WHEN 'MASCULINO'  THEN 'Masculino'\n",
+        "    WHEN 'NO_BINARIO' THEN 'No binario'\n",
+        "    ELSE 'Desconocido'\n",
+        "  END                                         AS genero,\n",
+        "  f.cantidad_registros,\n",
+        "  CASE WHEN f.genero = 'FEMENINO' THEN f.cantidad_registros ELSE 0 END AS registros_mujeres,\n",
+        "  f.edad_promedio * f.cantidad_registros      AS edad_x_registros\n",
+        "FROM colombianos_exterior.gold.fact_migracion_mensual f\n",
+        "JOIN colombianos_exterior.gold.dim_pais   p ON f.pais_iso3 = p.pais_iso3\n",
+        "JOIN colombianos_exterior.gold.dim_tiempo t ON f.fecha_mes = t.fecha\n",
+        "LEFT JOIN top_historico th ON f.pais_iso3 = th.pais_iso3\n",
+        "WHERE t.anio > 0\n"
+      ],
+      "columns": [
+        {
+          "displayName": "pct_mujeres",
+          "description": "Porcentaje de registros con género Femenino sobre el total de registros del filtro activo.",
+          "expression": "SUM(`registros_mujeres`) * 100.0 / SUM(`cantidad_registros`)"
+        },
+        {
+          "displayName": "edad_promedio_ponderada",
+          "description": "Edad promedio ponderada por número de registros.",
+          "expression": "SUM(`edad_x_registros`) / SUM(`cantidad_registros`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_tendencia",
+      "displayName": "02 · Tendencia mensual (solo meses cerrados)",
+      "queryLines": [
+        "WITH mes_en_curso AS (\n",
+        "  SELECT MAX(fecha) AS fecha FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0\n",
+        ")\n",
+        "SELECT\n",
+        "  t.fecha                                     AS fecha_mes,\n",
+        "  t.anio,\n",
+        "  f.pais_iso3,\n",
+        "  p.nombre_pais,\n",
+        "  CASE f.genero\n",
+        "    WHEN 'FEMENINO'   THEN 'Femenino'\n",
+        "    WHEN 'MASCULINO'  THEN 'Masculino'\n",
+        "    WHEN 'NO_BINARIO' THEN 'No binario'\n",
+        "    ELSE 'Desconocido'\n",
+        "  END                                         AS genero,\n",
+        "  f.rango_edad,\n",
+        "  f.cantidad_registros\n",
+        "FROM colombianos_exterior.gold.fact_migracion_mensual f\n",
+        "JOIN colombianos_exterior.gold.dim_pais   p ON f.pais_iso3 = p.pais_iso3\n",
+        "JOIN colombianos_exterior.gold.dim_tiempo t ON f.fecha_mes = t.fecha\n",
+        "CROSS JOIN mes_en_curso m\n",
+        "WHERE t.anio > 0\n",
+        "  AND t.fecha < m.fecha\n"
+      ]
+    },
+    {
+      "name": "ds_comparativo",
+      "displayName": "03 · Comparativo interanual (mismos meses)",
+      "queryLines": [
+        "WITH mes_en_curso AS (\n",
+        "  SELECT MAX(fecha) AS fecha FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0\n",
+        "),\n",
+        "mensual AS (\n",
+        "  SELECT t.anio, t.mes, f.pais_iso3, SUM(f.cantidad_registros) AS registros\n",
+        "  FROM colombianos_exterior.gold.fact_migracion_mensual f\n",
+        "  JOIN colombianos_exterior.gold.dim_tiempo t ON f.fecha_mes = t.fecha\n",
+        "  CROSS JOIN mes_en_curso m\n",
+        "  WHERE t.anio > 0 AND t.fecha < m.fecha\n",
+        "  GROUP BY t.anio, t.mes, f.pais_iso3\n",
+        "),\n",
+        "meses AS (SELECT DISTINCT anio, mes FROM mensual),\n",
+        "meses_comparables AS (\n",
+        "  SELECT a.anio, a.mes\n",
+        "  FROM meses a\n",
+        "  JOIN meses b ON b.anio = a.anio - 1 AND b.mes = a.mes\n",
+        "),\n",
+        "resumen_periodo AS (\n",
+        "  SELECT anio, COUNT(*) AS meses_comparados, MIN(mes) AS mes_inicio, MAX(mes) AS mes_fin\n",
+        "  FROM meses_comparables\n",
+        "  GROUP BY anio\n",
+        ")\n",
+        "SELECT\n",
+        "  mc.anio,\n",
+        "  rp.meses_comparados,\n",
+        "  rp.mes_inicio,\n",
+        "  rp.mes_fin,\n",
+        "  m.pais_iso3,\n",
+        "  p.nombre_pais,\n",
+        "  SUM(CASE WHEN m.anio = mc.anio     THEN m.registros ELSE 0 END) AS registros_periodo,\n",
+        "  SUM(CASE WHEN m.anio = mc.anio - 1 THEN m.registros ELSE 0 END) AS registros_periodo_anterior\n",
+        "FROM meses_comparables mc\n",
+        "JOIN mensual m          ON m.mes = mc.mes AND m.anio IN (mc.anio, mc.anio - 1)\n",
+        "JOIN resumen_periodo rp ON rp.anio = mc.anio\n",
+        "JOIN colombianos_exterior.gold.dim_pais p     ON p.pais_iso3 = m.pais_iso3\n",
+        "GROUP BY mc.anio, rp.meses_comparados, rp.mes_inicio, rp.mes_fin, m.pais_iso3, p.nombre_pais\n"
+      ],
+      "columns": [
+        {
+          "displayName": "variacion_pct",
+          "description": "Variación porcentual interanual comparando los mismos meses cerrados.",
+          "expression": "(SUM(`registros_periodo`) - SUM(`registros_periodo_anterior`)) * 100.0 / SUM(`registros_periodo_anterior`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_ultimo_periodo",
+      "displayName": "04 · KPI último periodo comparable",
+      "queryLines": [
+        "WITH mes_en_curso AS (\n",
+        "  SELECT MAX(fecha) AS fecha FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0\n",
+        "),\n",
+        "corte AS (   -- último mes cerrado\n",
+        "  SELECT YEAR(ADD_MONTHS(fecha, -1)) AS anio, MONTH(ADD_MONTHS(fecha, -1)) AS mes_fin\n",
+        "  FROM mes_en_curso\n",
+        ")\n",
+        "SELECT\n",
+        "  c.anio,\n",
+        "  c.mes_fin,\n",
+        "  f.pais_iso3,\n",
+        "  p.nombre_pais,\n",
+        "  SUM(CASE WHEN t.anio = c.anio     THEN f.cantidad_registros ELSE 0 END) AS registros_periodo,\n",
+        "  SUM(CASE WHEN t.anio = c.anio - 1 THEN f.cantidad_registros ELSE 0 END) AS registros_periodo_anterior\n",
+        "FROM colombianos_exterior.gold.fact_migracion_mensual f\n",
+        "JOIN colombianos_exterior.gold.dim_tiempo t ON f.fecha_mes = t.fecha\n",
+        "JOIN colombianos_exterior.gold.dim_pais   p ON f.pais_iso3 = p.pais_iso3\n",
+        "CROSS JOIN corte c\n",
+        "WHERE t.anio IN (c.anio, c.anio - 1)\n",
+        "  AND t.mes BETWEEN 1 AND c.mes_fin\n",
+        "GROUP BY c.anio, c.mes_fin, f.pais_iso3, p.nombre_pais\n"
+      ],
+      "columns": [
+        {
+          "displayName": "variacion_pct",
+          "description": "Variación porcentual del año en curso vs el año anterior en los mismos meses cerrados.",
+          "expression": "(SUM(`registros_periodo`) - SUM(`registros_periodo_anterior`)) * 100.0 / SUM(`registros_periodo_anterior`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_ranking",
+      "displayName": "05 · Ranking anual de destinos (top 15)",
+      "queryLines": [
+        "WITH anio_en_curso AS (\n",
+        "  SELECT MAX(anio) AS anio FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0\n",
+        ")\n",
+        "SELECT\n",
+        "  r.anio,\n",
+        "  r.ranking,\n",
+        "  r.pais_iso3,\n",
+        "  p.nombre_pais,\n",
+        "  r.cantidad_registros,\n",
+        "  r.participacion_porcentaje,\n",
+        "  CASE WHEN r.anio = a.anio THEN NULL\n",
+        "       ELSE r.variacion_interanual_porcentaje END AS variacion_interanual_porcentaje,\n",
+        "  r.anio = a.anio                              AS anio_parcial\n",
+        "FROM colombianos_exterior.gold.top_paises_destino r\n",
+        "JOIN colombianos_exterior.gold.dim_pais p ON r.pais_iso3 = p.pais_iso3\n",
+        "CROSS JOIN anio_en_curso a\n",
+        "WHERE r.ranking <= 15\n",
+        "ORDER BY r.anio DESC, r.ranking ASC\n"
+      ]
+    },
+    {
+      "name": "ds_indicadores",
+      "displayName": "06 · Registros vs indicadores Banco Mundial",
+      "queryLines": [
+        "WITH anio_ref AS (\n",
+        "  SELECT MAX(anio) AS anio\n",
+        "  FROM colombianos_exterior.gold.migracion_vs_indicadores\n",
+        "  WHERE ind_ny_gdp_pcap_cd IS NOT NULL\n",
+        ")\n",
+        "SELECT\n",
+        "  i.anio                                         AS anio_referencia,\n",
+        "  i.pais_iso3,\n",
+        "  p.nombre_pais,\n",
+        "  i.cantidad_registros,\n",
+        "  ROUND(i.ind_ny_gdp_pcap_cd, 0)                 AS pib_per_capita_usd,\n",
+        "  ROUND(i.ind_sl_uem_totl_zs, 1)                 AS tasa_desempleo_pct,\n",
+        "  CAST(i.ind_sp_pop_totl AS BIGINT)              AS poblacion,\n",
+        "  ROUND(i.cantidad_registros * 100000.0 / i.ind_sp_pop_totl, 2) AS registros_por_100k_hab\n",
+        "FROM colombianos_exterior.gold.migracion_vs_indicadores i\n",
+        "JOIN anio_ref a ON i.anio = a.anio\n",
+        "JOIN colombianos_exterior.gold.dim_pais p ON i.pais_iso3 = p.pais_iso3\n",
+        "WHERE i.ind_ny_gdp_pcap_cd IS NOT NULL\n",
+        "  AND i.ind_sp_pop_totl > 0\n",
+        "ORDER BY i.cantidad_registros DESC\n"
+      ]
+    },
+    {
+      "name": "ds_densidad",
+      "displayName": "07 · Top 15 densidad relativa (por 100.000 hab.)",
+      "queryLines": [
+        "WITH anio_ref AS (\n",
+        "  SELECT MAX(anio) AS anio\n",
+        "  FROM colombianos_exterior.gold.migracion_vs_indicadores\n",
+        "  WHERE ind_ny_gdp_pcap_cd IS NOT NULL\n",
+        ")\n",
+        "SELECT\n",
+        "  i.anio                                         AS anio_referencia,\n",
+        "  p.nombre_pais,\n",
+        "  i.cantidad_registros,\n",
+        "  CAST(i.ind_sp_pop_totl AS BIGINT)              AS poblacion,\n",
+        "  ROUND(i.cantidad_registros * 100000.0 / i.ind_sp_pop_totl, 2) AS registros_por_100k_hab\n",
+        "FROM colombianos_exterior.gold.migracion_vs_indicadores i\n",
+        "JOIN anio_ref a ON i.anio = a.anio\n",
+        "JOIN colombianos_exterior.gold.dim_pais p ON i.pais_iso3 = p.pais_iso3\n",
+        "WHERE i.ind_sp_pop_totl > 0\n",
+        "  AND i.cantidad_registros >= 100\n",
+        "ORDER BY registros_por_100k_hab DESC\n",
+        "LIMIT 15\n"
+      ]
+    },
+    {
+      "name": "ds_trazabilidad",
+      "displayName": "08 · Calidad y trazabilidad Gold",
+      "queryLines": [
+        "SELECT\n",
+        "  k.total_registros                                         AS total_resumen_kpis,\n",
+        "  (SELECT SUM(cantidad_registros) FROM colombianos_exterior.gold.fact_migracion_mensual)                                   AS total_hecho,\n",
+        "  (SELECT SUM(cantidad_registros) FROM colombianos_exterior.gold.perfil_demografico)                                       AS total_perfil,\n",
+        "  (SELECT COALESCE(SUM(cantidad_registros), 0) FROM colombianos_exterior.gold.fact_migracion_mensual\n",
+        "     WHERE fecha_mes = DATE'1900-01-01')                                                            AS registros_sin_fecha,\n",
+        "  (SELECT COALESCE(SUM(cantidad_registros), 0) FROM colombianos_exterior.gold.fact_migracion_mensual\n",
+        "     WHERE pais_iso3 = 'UNK')                                                                       AS registros_sin_pais,\n",
+        "  (SELECT MIN(fecha) FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0)                                             AS primer_mes,\n",
+        "  (SELECT MAX(fecha) FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0)                                             AS mes_en_curso_excluido,\n",
+        "  (SELECT COUNT(*) FROM colombianos_exterior.gold.dim_tiempo WHERE anio > 0)                                               AS meses_cubiertos,\n",
+        "  (SELECT COUNT(*) FROM colombianos_exterior.gold.dim_pais WHERE pais_iso3 <> 'UNK')                                       AS paises_en_dimension,\n",
+        "  k.numero_paises,\n",
+        "  k.pais_principal,\n",
+        "  k.anio_con_mas_registros,\n",
+        "  ROUND(k.edad_media, 1)                                    AS edad_media,\n",
+        "  (SELECT MAX(last_altered) FROM colombianos_exterior.information_schema.tables\n",
+        "     WHERE table_schema = 'gold' AND table_name = 'fact_migracion_mensual')                          AS ultima_actualizacion_hecho\n",
+        "FROM colombianos_exterior.gold.resumen_kpis k\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "resumen",
+      "displayName": "Resumen y tendencias",
+      "layout": [
+        {
+          "widget": {
+            "name": "txt_header",
+            "spec": {
+              "widgetType": "text",
+              "version": 1,
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "# Colombianos en el exterior\n",
+                    "\n",
+                    "# Registros consulares mensuales de colombianos en el exterior · modelo Gold `colombianos_exterior` (Bronze → Silver → Gold)"
+                  ],
+                  "fields": []
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_anio",
+            "queries": [
+              {
+                "name": "f_anio_ds_hechos",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "anio",
+                      "expression": "`anio`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_anio_ds_tendencia",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "anio",
+                      "expression": "`anio`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_anio_ds_comparativo",
+                "query": {
+                  "datasetName": "ds_comparativo",
+                  "fields": [
+                    {
+                      "name": "anio",
+                      "expression": "`anio`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_anio_ds_ranking",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "fields": [
+                    {
+                      "name": "anio",
+                      "expression": "`anio`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "anio",
+                    "displayName": "Año",
+                    "queryName": "f_anio_ds_hechos"
+                  },
+                  {
+                    "fieldName": "anio",
+                    "displayName": "Año",
+                    "queryName": "f_anio_ds_tendencia"
+                  },
+                  {
+                    "fieldName": "anio",
+                    "displayName": "Año",
+                    "queryName": "f_anio_ds_comparativo"
+                  },
+                  {
+                    "fieldName": "anio",
+                    "displayName": "Año",
+                    "queryName": "f_anio_ds_ranking"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Año"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_pais",
+            "queries": [
+              {
+                "name": "f_nombre_pais_ds_hechos",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_nombre_pais_ds_tendencia",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_nombre_pais_ds_comparativo",
+                "query": {
+                  "datasetName": "ds_comparativo",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_nombre_pais_ds_ultimo_periodo",
+                "query": {
+                  "datasetName": "ds_ultimo_periodo",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_nombre_pais_ds_ranking",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "nombre_pais",
+                    "displayName": "País de destino",
+                    "queryName": "f_nombre_pais_ds_hechos"
+                  },
+                  {
+                    "fieldName": "nombre_pais",
+                    "displayName": "País de destino",
+                    "queryName": "f_nombre_pais_ds_tendencia"
+                  },
+                  {
+                    "fieldName": "nombre_pais",
+                    "displayName": "País de destino",
+                    "queryName": "f_nombre_pais_ds_comparativo"
+                  },
+                  {
+                    "fieldName": "nombre_pais",
+                    "displayName": "País de destino",
+                    "queryName": "f_nombre_pais_ds_ultimo_periodo"
+                  },
+                  {
+                    "fieldName": "nombre_pais",
+                    "displayName": "País de destino",
+                    "queryName": "f_nombre_pais_ds_ranking"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "País de destino"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_genero",
+            "queries": [
+              {
+                "name": "f_genero_ds_hechos",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "genero",
+                      "expression": "`genero`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_genero_ds_tendencia",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "genero",
+                      "expression": "`genero`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "genero",
+                    "displayName": "Género",
+                    "queryName": "f_genero_ds_hechos"
+                  },
+                  {
+                    "fieldName": "genero",
+                    "displayName": "Género",
+                    "queryName": "f_genero_ds_tendencia"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Género"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "f_edad",
+            "queries": [
+              {
+                "name": "f_rango_edad_ds_hechos",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "rango_edad",
+                      "expression": "`rango_edad`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "f_rango_edad_ds_tendencia",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "rango_edad",
+                      "expression": "`rango_edad`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "rango_edad",
+                    "displayName": "Grupo de edad",
+                    "queryName": "f_rango_edad_ds_hechos"
+                  },
+                  {
+                    "fieldName": "rango_edad",
+                    "displayName": "Grupo de edad",
+                    "queryName": "f_rango_edad_ds_tendencia"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Grupo de edad"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "sum(cantidad_registros)",
+                      "expression": "SUM(`cantidad_registros`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(cantidad_registros)",
+                  "displayName": "Registros consulares"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros consulares",
+                "showDescription": true,
+                "description": "Suma de cantidad_registros en el periodo filtrado."
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_paises",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "countdistinct(pais_iso3)",
+                      "expression": "COUNT(DISTINCT `pais_iso3`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`pais_iso3` NOT IN ('UNK')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "Países de destino",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Países distintos con al menos un registro (excluye UNK).",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(pais_iso3)",
+                  "displayName": "Países de destino"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_mujeres",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "measure(pct_mujeres)",
+                      "expression": "MEASURE(`pct_mujeres`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "% mujeres",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Registros con género Femenino / total de registros × 100.",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(pct_mujeres)",
+                  "displayName": "% mujeres"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_edad",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "measure(edad_promedio_ponderada)",
+                      "expression": "MEASURE(`edad_promedio_ponderada`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "Edad promedio (años)",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Promedio ponderado: Σ(edad\\_promedio × registros) / Σ registros.",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(edad_promedio_ponderada)",
+                  "displayName": "Edad promedio (años)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_periodo",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ultimo_periodo",
+                  "fields": [
+                    {
+                      "name": "sum(registros_periodo)",
+                      "expression": "SUM(`registros_periodo`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(registros_periodo)",
+                  "displayName": "Registros del año en curso"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros del año en curso",
+                "showDescription": true,
+                "description": "Enero hasta el último mes cerrado del año más reciente."
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_var",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ultimo_periodo",
+                  "fields": [
+                    {
+                      "name": "measure(variacion_pct)",
+                      "expression": "MEASURE(`variacion_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "Variación % vs mismo periodo",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Año en curso vs mismos meses del año anterior (meses cerrados).",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(variacion_pct)",
+                  "displayName": "Variación % vs mismo periodo"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_tendencia",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_tendencia",
+                  "fields": [
+                    {
+                      "name": "mes",
+                      "expression": "DATE_TRUNC(\"MONTH\", `fecha_mes`)"
+                    },
+                    {
+                      "name": "sum(cantidad_registros)",
+                      "expression": "SUM(`cantidad_registros`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "mes",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Mes de registro"
+                },
+                "y": {
+                  "fieldName": "sum(cantidad_registros)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Registros"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Evolución mensual de los registros",
+                "showDescription": true,
+                "description": "¿Cómo cambia el volumen en el tiempo? Solo meses cerrados."
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 8,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_variacion",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_comparativo",
+                  "fields": [
+                    {
+                      "name": "anio",
+                      "expression": "`anio`"
+                    },
+                    {
+                      "name": "measure(variacion_pct)",
+                      "expression": "MEASURE(`variacion_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "Variación interanual (mismos meses)",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Compara cada año con los mismos meses cerrados del año anterior. 2014 usa feb–dic; el año en curso, hasta el último mes cerrado.",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "anio",
+                  "displayName": "Año",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(variacion_pct)",
+                  "displayName": "Variación % interanual",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 7,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_top_paises",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "sum(cantidad_registros)",
+                      "expression": "SUM(`cantidad_registros`)"
+                    },
+                    {
+                      "name": "pais_grupo",
+                      "expression": "`pais_grupo`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "sum(cantidad_registros)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Registros"
+                },
+                "y": {
+                  "fieldName": "pais_grupo",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "País"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Principales destinos (12 mayores + otros)",
+                "showDescription": true,
+                "description": "Los 12 países con más registros históricos; el resto se agrupa en OTROS PAÍSES."
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_ranking",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_ranking",
+                  "fields": [
+                    {
+                      "name": "anio",
+                      "expression": "`anio`"
+                    },
+                    {
+                      "name": "ranking",
+                      "expression": "`ranking`"
+                    },
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    },
+                    {
+                      "name": "cantidad_registros",
+                      "expression": "`cantidad_registros`"
+                    },
+                    {
+                      "name": "participacion_porcentaje",
+                      "expression": "`participacion_porcentaje`"
+                    },
+                    {
+                      "name": "variacion_interanual_porcentaje",
+                      "expression": "`variacion_interanual_porcentaje`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showDescription": true,
+                "showTitle": true,
+                "title": "Ranking anual de destinos (top 15)"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "anio",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "ranking",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "nombre_pais"
+                  },
+                  {
+                    "fieldName": "cantidad_registros",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "participacion_porcentaje",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "variacion_interanual_porcentaje",
+                    "headerAlignment": "right"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 13,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_edad_genero",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "rango_edad",
+                      "expression": "`rango_edad`"
+                    },
+                    {
+                      "name": "sum(cantidad_registros)",
+                      "expression": "SUM(`cantidad_registros`)"
+                    },
+                    {
+                      "name": "genero",
+                      "expression": "`genero`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "rango_edad",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Grupo de edad"
+                },
+                "y": {
+                  "fieldName": "sum(cantidad_registros)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Registros"
+                },
+                "color": {
+                  "fieldName": "genero",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Género"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros por grupo de edad y género",
+                "showDescription": true,
+                "description": "¿Qué perfil etario y de género predomina?"
+              },
+              "mark": {
+                "layout": "group"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_edad_pais",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_hechos",
+                  "fields": [
+                    {
+                      "name": "pais_grupo",
+                      "expression": "`pais_grupo`"
+                    },
+                    {
+                      "name": "sum(cantidad_registros)",
+                      "expression": "SUM(`cantidad_registros`)"
+                    },
+                    {
+                      "name": "rango_edad",
+                      "expression": "`rango_edad`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "pais_grupo",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "País"
+                },
+                "y": {
+                  "fieldName": "sum(cantidad_registros)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Registros"
+                },
+                "color": {
+                  "fieldName": "rango_edad",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Grupo de edad"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Composición por edad en los principales destinos",
+                "showDescription": true,
+                "description": "Recomendado: activar 'Normalizar a 100 %' para comparar perfiles entre países."
+              },
+              "mark": {
+                "layout": "stack"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 20,
+            "width": 6,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "socioeconomico",
+      "displayName": "Contexto socioeconómico",
+      "layout": [
+        {
+          "widget": {
+            "name": "txt_socio",
+            "spec": {
+              "widgetType": "text",
+              "version": 1,
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "# Contexto socioeconómico de los destinos\n",
+                    "\n",
+                    "# Cruce de los registros del **año de referencia** (último año con PIB per cápita publicado por el Banco Mundial) con PIB per cápita (USD corrientes), desempleo (% de la fuerza laboral) y población. Muestra asociación, no causalidad."
+                  ],
+                  "fields": []
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "f_pais_socio",
+            "queries": [
+              {
+                "name": "f_nombre_pais_ds_indicadores",
+                "query": {
+                  "datasetName": "ds_indicadores",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "nombre_pais",
+                    "displayName": "País de destino",
+                    "queryName": "f_nombre_pais_ds_indicadores"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "País de destino"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_scatter_pib",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_indicadores",
+                  "fields": [
+                    {
+                      "name": "pib_per_capita_usd",
+                      "expression": "`pib_per_capita_usd`"
+                    },
+                    {
+                      "name": "cantidad_registros",
+                      "expression": "`cantidad_registros`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "scatter",
+              "encodings": {
+                "x": {
+                  "fieldName": "pib_per_capita_usd",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "PIB per cápita (USD)"
+                },
+                "y": {
+                  "fieldName": "cantidad_registros",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Registros en el año"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "¿Se registran más colombianos en países de mayor ingreso?",
+                "showDescription": true,
+                "description": "Cada punto es un país. Recomendado: escala logarítmica en ambos ejes."
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "ch_densidad",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_densidad",
+                  "fields": [
+                    {
+                      "name": "registros_por_100k_hab",
+                      "expression": "`registros_por_100k_hab`"
+                    },
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "registros_por_100k_hab",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Registros por 100.000 hab."
+                },
+                "y": {
+                  "fieldName": "nombre_pais",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "País"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Dónde pesan más los registros: densidad relativa",
+                "showDescription": true,
+                "description": "Registros del año / población × 100.000. Solo países con ≥ 100 registros."
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 9
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_indicadores",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_indicadores",
+                  "fields": [
+                    {
+                      "name": "nombre_pais",
+                      "expression": "`nombre_pais`"
+                    },
+                    {
+                      "name": "cantidad_registros",
+                      "expression": "`cantidad_registros`"
+                    },
+                    {
+                      "name": "pib_per_capita_usd",
+                      "expression": "`pib_per_capita_usd`"
+                    },
+                    {
+                      "name": "tasa_desempleo_pct",
+                      "expression": "`tasa_desempleo_pct`"
+                    },
+                    {
+                      "name": "poblacion",
+                      "expression": "`poblacion`"
+                    },
+                    {
+                      "name": "registros_por_100k_hab",
+                      "expression": "`registros_por_100k_hab`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showDescription": true,
+                "showTitle": true,
+                "title": "Indicadores socioeconómicos por país"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "nombre_pais"
+                  },
+                  {
+                    "fieldName": "cantidad_registros",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "pib_per_capita_usd",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "tasa_desempleo_pct",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "poblacion",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "registros_por_100k_hab",
+                    "headerAlignment": "right"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "calidad",
+      "displayName": "Calidad y trazabilidad",
+      "layout": [
+        {
+          "widget": {
+            "name": "txt_calidad",
+            "spec": {
+              "widgetType": "text",
+              "version": 1,
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "# Calidad y trazabilidad\n",
+                    "\n",
+                    "# Bronze (API Socrata + Banco Mundial, append con watermark mensual) → Silver (tipado + reglas DQL, rechazos en `dql.registros_rechazados`) → Gold (modelo estrella + tablas analíticas). Los totales de las tablas Gold deben coincidir; los registros con fecha desconocida (miembro 1900-01-01) cuentan en el total pero no en las series temporales."
+                  ],
+                  "fields": []
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_trz_total",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "sum(total_hecho)",
+                      "expression": "SUM(`total_hecho`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(total_hecho)",
+                  "displayName": "Total en hecho"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total en hecho"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_trz_kpis",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "sum(total_resumen_kpis)",
+                      "expression": "SUM(`total_resumen_kpis`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(total_resumen_kpis)",
+                  "displayName": "Total en resumen_kpis"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Total en resumen_kpis"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_trz_sinfecha",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "sum(registros_sin_fecha)",
+                      "expression": "SUM(`registros_sin_fecha`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(registros_sin_fecha)",
+                  "displayName": "Registros sin fecha válida"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros sin fecha válida"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_trz_sinpais",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "sum(registros_sin_pais)",
+                      "expression": "SUM(`registros_sin_pais`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(registros_sin_pais)",
+                  "displayName": "Registros sin país (UNK)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Registros sin país (UNK)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_trz_meses",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "sum(meses_cubiertos)",
+                      "expression": "SUM(`meses_cubiertos`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(meses_cubiertos)",
+                  "displayName": "Meses cubiertos"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Meses cubiertos"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_trz_paises",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "sum(paises_en_dimension)",
+                      "expression": "SUM(`paises_en_dimension`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(paises_en_dimension)",
+                  "displayName": "Países en dimensión"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Países en dimensión"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 4,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "tb_trazabilidad",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_trazabilidad",
+                  "fields": [
+                    {
+                      "name": "total_hecho",
+                      "expression": "`total_hecho`"
+                    },
+                    {
+                      "name": "total_resumen_kpis",
+                      "expression": "`total_resumen_kpis`"
+                    },
+                    {
+                      "name": "total_perfil",
+                      "expression": "`total_perfil`"
+                    },
+                    {
+                      "name": "registros_sin_fecha",
+                      "expression": "`registros_sin_fecha`"
+                    },
+                    {
+                      "name": "registros_sin_pais",
+                      "expression": "`registros_sin_pais`"
+                    },
+                    {
+                      "name": "meses_cubiertos",
+                      "expression": "`meses_cubiertos`"
+                    },
+                    {
+                      "name": "paises_en_dimension",
+                      "expression": "`paises_en_dimension`"
+                    },
+                    {
+                      "name": "numero_paises",
+                      "expression": "`numero_paises`"
+                    },
+                    {
+                      "name": "pais_principal",
+                      "expression": "`pais_principal`"
+                    },
+                    {
+                      "name": "anio_con_mas_registros",
+                      "expression": "`anio_con_mas_registros`"
+                    },
+                    {
+                      "name": "edad_media",
+                      "expression": "`edad_media`"
+                    },
+                    {
+                      "name": "ultima_actualizacion_hecho",
+                      "expression": "`ultima_actualizacion_hecho`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showDescription": true,
+                "showTitle": true,
+                "title": {
+                  "value": "Trazabilidad y calidad Gold",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "total_hecho",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "total_resumen_kpis",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "total_perfil",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "registros_sin_fecha",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "registros_sin_pais",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "meses_cubiertos",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "paises_en_dimension",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "numero_paises",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "pais_principal"
+                  },
+                  {
+                    "fieldName": "anio_con_mas_registros",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "edad_media",
+                    "headerAlignment": "right"
+                  },
+                  {
+                    "fieldName": "ultima_actualizacion_hecho",
+                    "headerAlignment": "right"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 12,
+            "height": 3
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "crispdm",
+      "displayName": "Metodología (CRISP-DM)",
+      "layout": [
+        {
+          "widget": {
+            "name": "txt_crisp_header",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "# Metodología CRISP-DM\n",
+                    "\n",
+                    "# Cómo se aplicaron las seis fases de la metodología en el proyecto **Colombianos en el exterior** y cómo se conectan con los resultados de las demás páginas del dashboard."
+                  ],
+                  "fields": []
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_f1",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "### 1 · Comprensión del negocio\n",
+                    "\n",
+                    "* <span style=\"font-size: 18px;\">Pregunta de negocio: </span><span style=\"font-size: 18px;\">**¿cuántos colombianos están registrados ante consulados y embajadas en el exterior, en qué países y con qué perfil demográfico?**</span>\n",
+                    "* <span style=\"font-size:18px\">**Alcance:**</span><span style=\"font-size:18px\"> registros consulares mensuales + contexto socioeconómico de los destinos.</span>\n",
+                    "* <span style=\"font-size:18px\">**Criterios de éxito:**</span><span style=\"font-size:18px\"> responder volumen, destinos, composición demográfica y tendencia con datos Gold confiables.</span>\n",
+                    "* <span style=\"font-size:18px\">**Resultado asociado:**</span><span style=\"font-size:18px\"> KPIs de la página </span><span style=\"font-size:18px\">*Resumen y tendencias*</span><span style=\"font-size:18px\">.</span>"
+                  ],
+                  "fields": []
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_f2",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "### 2 · Comprensión de los datos\n",
+                    "\n",
+                    "### Fuentes exploradas: Socrata y399-rzwf (registros consulares) y API del Banco Mundial (PIB, desempleo, población).\n",
+                    "\n",
+                    "### Detectamos **369 registros sin fecha válida**, países desconocidos (UNK) y países sin indicadores.\n",
+                    "\n",
+                    "### La fuente reclasificó 845 registros de 2025-12 tras la carga histórica; Bronze append-only los conserva.\n",
+                    "\n",
+                    "### **Resultado asociado:** contadores de la página *Calidad y trazabilidad*."
+                  ],
+                  "fields": []
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_f3",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "### 3 · Preparación de los datos\n",
+                    "\n",
+                    "* <span style=\"font-size: 18px;\">**Bronze:**</span><span style=\"font-size: 18px;\"> ingesta incremental append-only con watermark mensual, ejecutada como job.</span>\n",
+                    "* <span style=\"font-size: 18px;\">**Silver:**</span><span style=\"font-size: 18px;\"> tipado y normalización (género, rangos de edad) con reglas DQL; rechazos en </span><span style=\"font-size: 18px;\">`dql.registros_rechazados`</span><span style=\"font-size: 18px;\">.</span>\n",
+                    "* <span style=\"font-size: 18px;\">**Gold:**</span><span style=\"font-size: 18px;\"> modelo estrella </span><span style=\"font-size: 18px;\">`fact_migracion_mensual`</span><span style=\"font-size: 18px;\"> + </span><span style=\"font-size: 18px;\">`dim_pais`</span><span style=\"font-size: 18px;\"> + </span><span style=\"font-size: 18px;\">`dim_tiempo`</span><span style=\"font-size: 18px;\">; Silver toma la revisión vigente de los indicadores.</span>"
+                  ],
+                  "fields": []
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_f4",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "### 4 · Modelado\n",
+                    "\n",
+                    "### <span style=\"font-size: 18px;\">Técnica seleccionada: </span><span style=\"font-size: 18px;\">**análisis descriptivo**</span><span style=\"font-size: 18px;\"> (sin modelo predictivo).</span>\n",
+                    "\n",
+                    "* <span style=\"font-size: 18px;\">Agregados Gold: </span><span style=\"font-size: 18px;\">`top_paises_destino`</span><span style=\"font-size: 18px;\">, </span><span style=\"font-size: 18px;\">`perfil_demografico`</span><span style=\"font-size: 18px;\">, </span><span style=\"font-size: 18px;\">`migracion_vs_indicadores`</span><span style=\"font-size: 18px;\">, </span><span style=\"font-size: 18px;\">`resumen_kpis`</span><span style=\"font-size: 18px;\">.</span>\n",
+                    "* <span style=\"font-size: 18px;\">Comparaciones interanuales de meses cerrados y cruces con PIB, desempleo y población.</span>\n",
+                    "* <span style=\"font-size: 18px;\">**Resultado asociado:**</span><span style=\"font-size: 18px;\"> gráficos de </span><span style=\"font-size: 18px;\">*Resumen y tendencias*</span><span style=\"font-size: 18px;\"> y </span><span style=\"font-size: 18px;\">*Contexto socioeconómico*</span><span style=\"font-size: 18px;\">.</span>"
+                  ],
+                  "fields": []
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_f5",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "### 5 · Evaluación\n",
+                    "\n",
+                    "* <span style=\"font-size: 18px;\">Totales Gold consistentes: hecho = resumen\\_kpis = perfil (</span><span style=\"font-size: 18px;\">**1.993.099**</span><span style=\"font-size: 18px;\"> registros).</span>\n",
+                    "* <span style=\"font-size: 18px;\">Registros sin fecha válida y UNK cuantificados: cuentan en el total pero no en las series temporales.</span>\n",
+                    "* <span style=\"font-size: 18px;\">Validación Bronze vs API: falla solo si faltan filas en Bronze (diferencia > 0).</span>\n",
+                    "* <span style=\"font-size: 18px;\">**Resultado asociado:**</span><span style=\"font-size: 18px;\"> tabla </span><span style=\"font-size: 18px;\">*Trazabilidad y calidad Gold*</span><span style=\"font-size: 18px;\">.</span>"
+                  ],
+                  "fields": []
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_f6",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "### 6 · Despliegue\n",
+                    "\n",
+                    "* <span style=\"font-size: 18px;\">Dashboard AI/BI de 4 páginas con filtros interactivos (año, país, género, grupo de edad).</span>\n",
+                    "* <span style=\"font-size: 18px;\">Pipeline Bronze → Silver → Gold ejecutado como Jobs programados; el dashboard se refresca al reejecutarse.</span>\n",
+                    "* <span style=\"font-size: 18px;\">Esta página documenta el proceso como evidencia del reto.</span>"
+                  ],
+                  "fields": []
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 11,
+            "width": 6,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "seguridad",
+      "displayName": "Seguridad y permisos",
+      "layout": [
+        {
+          "widget": {
+            "name": "txt_seg_header",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "fields": [],
+                  "lines": [
+                    "# Seguridad y permisos",
+                    "Políticas de seguridad aplicadas al proyecto **Colombianos en el exterior**: control de acceso, protección de datos y buenas prácticas de manejo de la información. Evidencia verificada en Unity Catalog."
+                  ]
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_seg_acceso",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "fields": [],
+                  "lines": [
+                    "### Control de acceso en Unity Catalog",
+                    "Perfiles diferenciados sobre el catálogo `colombianos_exterior` (principio de mínimo privilegio):",
+                    "* **Administrador** (j.miranda869): `ALL_PRIVILEGES` — gestiona permisos, esquemas y tablas.",
+                    "* **Lectura limitada** (genry.gutierrez057): `READ_METADATA` — solo ve metadatos, no puede consultar datos.",
+                    "* **Analista** (omar.garcia447): acceso efectivo verificado — `SELECT` sobre tablas Gold y gestión de permisos del catálogo.",
+                    "Los esquemas `bronze`, `silver` y `gold` no tienen permisos adicionales: heredan del catálogo, así que nadie accede a Bronze sin permiso explícito."
+                  ]
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_seg_datos",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "fields": [],
+                  "lines": [
+                    "### Protección de datos",
+                    "* **Minimización:** la capa Gold expone agregados mensuales (`cantidad_registros` por país, mes, género y rango de edad), no registros individuales ni datos personales.",
+                    "* **Trazabilidad:** Bronze es append-only con watermark mensual: el historial no se modifica ni borra (auditoría de la fuente).",
+                    "* **Versionado:** los indicadores del Banco Mundial se guardan con `_ingested_at` y Silver selecciona la revisión vigente.",
+                    "* **Calidad:** los rechazos de reglas DQL quedan en `dql.registros_rechazados`, separados de los datos válidos."
+                  ]
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_seg_practicas",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "fields": [],
+                  "lines": [
+                    "### Buenas prácticas de manejo de la información",
+                    "* **Ingesta validada:** el notebook Bronze falla si la API tiene filas que faltan en Bronze (diferencia > 0); nunca se borran registros reclasificados por la fuente sin aprobación explícita.",
+                    "* **Segregación de datos problemáticos:** los 369 registros sin fecha válida y los de país UNK cuentan en los totales pero se excluyen de las series temporales, documentado en la página *Calidad y trazabilidad*.",
+                    "* **Separación de capas:** cada esquema (bronze/silver/gold) tiene un propósito y reglas propias; nadie consume Bronze directamente para análisis.",
+                    "* **Reproducibilidad:** notebooks y jobs versionados en el workspace ejecutan el pipeline."
+                  ]
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 4
+          }
+        },
+        {
+          "widget": {
+            "name": "txt_seg_dashboard",
+            "spec": {
+              "version": 1,
+              "widgetType": "text",
+              "encodings": {
+                "text": {
+                  "fields": [],
+                  "lines": [
+                    "### Seguridad del dashboard",
+                    "* **Credenciales del visor:** el dashboard está publicado con *Run as viewer*: cada lector consulta solo las tablas que sus propios permisos de Unity Catalog permiten — no se comparten credenciales del dueño.",
+                    "* **Acceso controlado:** sin permisos de UC no se ven datos, aunque se tenga el enlace.",
+                    "* **Actualizaciones auditables:** el pipeline Bronze → Silver → Gold corre como jobs programados con histórico de ejecuciones.",
+                    "* **Futuro:** antes de compartir más ampliamente, revisar GRANTs por esquema y mantener el mínimo privilegio."
+                  ]
+                }
+              }
+            },
+            "specExtensions": {
+              "widgetBackgroundColor": {
+                "light": "#F7F9FB",
+                "dark": "#1E262C"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 6,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}

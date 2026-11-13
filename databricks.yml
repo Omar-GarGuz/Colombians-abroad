@@ -1,0 +1,15 @@
+bundle:
+  name: medallion-api-pipeline
+
+targets:
+  dev:
+    default: true
+
+resources:
+  jobs:
+    pipeline_medallion:
+      name: pipeline-medallion
+      tasks:
+        - task_key: bronze_ingest
+          notebook_task:
+            notebook_path: ./notebooks/01_Bronze_ingestion
