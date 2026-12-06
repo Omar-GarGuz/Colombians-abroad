@@ -1,6 +1,9 @@
-# Colombians-abroad — Migración internacional de colombianos
+# 🇨🇴Colombians abroad — Migración internacional de colombianos
 
-Proyecto **data lakehouse en Databricks** que analiza la migración internacional de personas colombianas combinando dos fuentes:
+<a id="spanish"></a>
+<details>
+<summary><b>🇪🇸 Español</b> — haz clic para desplegar</summary>
+Proyecto data lakehouse en Databricks que analiza la migración internacional de personas colombianas combinando dos fuentes:
 
 * **Migración** — portal de Datos Abiertos de Colombia (datos.gov.co, dataset Socrata `y399-rzwf`): personas, países destino, fechas, edad, nivel académico y ubicación.
 * **Indicadores macroeconómicos** — World Bank API v2: PIB per cápita, población y desempleo de los países destino.
@@ -8,8 +11,6 @@ Proyecto **data lakehouse en Databricks** que analiza la migración internaciona
 El proyecto implementa la **arquitectura medallón** (Bronze → Silver → Gold) con reglas de calidad de datos (DQL), modelo estrella en Gold, dashboard, un reto de Machine Learning y una app de resultados en Streamlit.
 
 ![Arquitectura del pipeline medallón](docs/img/arquitecture.png)
-
-## 🇪🇸 Español
 
 ### Estructura del repositorio
 
@@ -96,10 +97,11 @@ Los resultados del estudio también se exploran en una **app Streamlit desplegad
 ### Licencia
 
 Uso académico (proyecto de clase). Fuentes: Datos Abiertos Colombia (datos.gov.co) y World Bank API.
+</details>
 
----
-
-## 🇬🇧 English
+<a id="english"></a>
+<details>
+<summary><b>🇬🇧 English</b> — click to expand</summary>
 
 Data **lakehouse project on Databricks** analyzing international migration of Colombian people by combining two sources:
 
@@ -195,3 +197,5 @@ The study results can also be explored in a **Streamlit app deployed on Databric
 ### License
 
 Academic use (class project). Sources: Datos Abiertos Colombia (datos.gov.co) and World Bank API.
+
+</details>
