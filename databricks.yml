@@ -1,5 +1,5 @@
 bundle:
-  name: medallion-api-pipeline
+  name: colombians-abroad
 
 targets:
   dev:
@@ -7,9 +7,19 @@ targets:
 
 resources:
   jobs:
-    pipeline_medallion:
-      name: pipeline-medallion
+    incremental_medallion_flow:
+      name: Incremental Medallion Flow Colombians Abroad
       tasks:
-        - task_key: bronze_ingest
+        - task_key: Incremental_Ingestion
           notebook_task:
-            notebook_path: ./notebooks/01_Bronze_ingestion
+            notebook_path: "./notebooks/01b_Ingesta_Incremental_Bronze (task)"
+        - task_key: Silver_Transformation
+          depends_on:
+            - task_key: Incremental_Ingestion
+          notebook_task:
+            notebook_path: ./notebooks/02_Silver_transformation_DQL
+        - task_key: Gold_Modelation
+          depends_on:
+            - task_key: Silver_Transformation
+          notebook_task:
+            notebook_path: ./notebooks/03_Gold_modelling

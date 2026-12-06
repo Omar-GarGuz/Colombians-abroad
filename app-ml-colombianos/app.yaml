@@ -1,0 +1,4 @@
+command: ['streamlit', 'run', 'app.py']
+env:
+  - name: "DATABRICKS_HTTP_PATH"
+    value: "/sql/1.0/warehouses/95dff3e7664ce911"

@@ -1,0 +1,29 @@
+# Secretos y variables de entorno
+.env
+.env.*
+*.pem
+*.key
+secrets*
+credentials*
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Artefactos locales de Spark / Databricks
+.dbtmp/
+metastore_db/
+spark-warehouse/
+derby.log
+logs/
+*.log
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*.swn
+*~

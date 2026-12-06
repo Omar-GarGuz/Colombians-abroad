@@ -287,7 +287,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 2
+            "height": 3
           }
         },
         {
@@ -382,7 +382,7 @@
           },
           "position": {
             "x": 0,
-            "y": 2,
+            "y": 3,
             "width": 2,
             "height": 2
           }
@@ -497,7 +497,7 @@
           },
           "position": {
             "x": 2,
-            "y": 2,
+            "y": 3,
             "width": 4,
             "height": 2
           }
@@ -558,7 +558,7 @@
           },
           "position": {
             "x": 6,
-            "y": 2,
+            "y": 3,
             "width": 4,
             "height": 2
           }
@@ -619,7 +619,7 @@
           },
           "position": {
             "x": 10,
-            "y": 2,
+            "y": 3,
             "width": 2,
             "height": 2
           }
@@ -661,7 +661,7 @@
           },
           "position": {
             "x": 0,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -717,7 +717,7 @@
           },
           "position": {
             "x": 2,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -768,7 +768,7 @@
           },
           "position": {
             "x": 4,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -819,7 +819,7 @@
           },
           "position": {
             "x": 6,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -861,7 +861,7 @@
           },
           "position": {
             "x": 8,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -912,7 +912,7 @@
           },
           "position": {
             "x": 10,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -968,7 +968,7 @@
           },
           "position": {
             "x": 0,
-            "y": 7,
+            "y": 8,
             "width": 8,
             "height": 6
           }
@@ -1033,7 +1033,7 @@
           },
           "position": {
             "x": 8,
-            "y": 7,
+            "y": 8,
             "width": 4,
             "height": 6
           }
@@ -1089,7 +1089,7 @@
           },
           "position": {
             "x": 0,
-            "y": 13,
+            "y": 14,
             "width": 6,
             "height": 7
           }
@@ -1174,7 +1174,7 @@
           },
           "position": {
             "x": 6,
-            "y": 13,
+            "y": 14,
             "width": 6,
             "height": 7
           }
@@ -1244,7 +1244,7 @@
           },
           "position": {
             "x": 0,
-            "y": 20,
+            "y": 21,
             "width": 6,
             "height": 6
           }
@@ -1259,16 +1259,16 @@
                   "datasetName": "ds_hechos",
                   "fields": [
                     {
+                      "name": "rango_edad",
+                      "expression": "`rango_edad`"
+                    },
+                    {
                       "name": "pais_grupo",
                       "expression": "`pais_grupo`"
                     },
                     {
                       "name": "sum(cantidad_registros)",
                       "expression": "SUM(`cantidad_registros`)"
-                    },
-                    {
-                      "name": "rango_edad",
-                      "expression": "`rango_edad`"
                     }
                   ],
                   "disaggregated": false
@@ -1276,45 +1276,50 @@
               }
             ],
             "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "Composición por edad en los principales destinos",
+                  "fields": []
+                }
+              },
               "version": 3,
+              "mark": {
+                "layout": "stack"
+              },
               "widgetType": "bar",
               "encodings": {
                 "x": {
                   "fieldName": "pais_grupo",
+                  "displayName": "País",
                   "scale": {
                     "type": "categorical"
-                  },
-                  "displayName": "País"
+                  }
                 },
                 "y": {
                   "fieldName": "sum(cantidad_registros)",
+                  "displayName": "Registros",
                   "scale": {
                     "type": "quantitative"
-                  },
-                  "displayName": "Registros"
+                  }
                 },
                 "color": {
                   "fieldName": "rango_edad",
+                  "displayName": "Grupo de edad",
                   "scale": {
                     "type": "categorical"
-                  },
-                  "displayName": "Grupo de edad"
+                  }
                 }
               },
-              "frame": {
-                "showTitle": true,
-                "title": "Composición por edad en los principales destinos",
-                "showDescription": true,
-                "description": "Recomendado: activar 'Normalizar a 100 %' para comparar perfiles entre países."
-              },
-              "mark": {
-                "layout": "stack"
+              "data": {
+                "queryName": "main_query"
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 20,
+            "y": 21,
             "width": 6,
             "height": 6
           }
@@ -1418,29 +1423,38 @@
               }
             ],
             "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": true,
+                "title": {
+                  "value": "¿Se registran más colombianos en países de mayor ingreso?",
+                  "fields": []
+                },
+                "description": {
+                  "value": "Cada punto es un país.",
+                  "fields": []
+                }
+              },
               "version": 3,
               "widgetType": "scatter",
               "encodings": {
                 "x": {
                   "fieldName": "pib_per_capita_usd",
+                  "displayName": "PIB per cápita (USD)",
                   "scale": {
                     "type": "quantitative"
-                  },
-                  "displayName": "PIB per cápita (USD)"
+                  }
                 },
                 "y": {
                   "fieldName": "cantidad_registros",
+                  "displayName": "Registros en el año",
                   "scale": {
                     "type": "quantitative"
-                  },
-                  "displayName": "Registros en el año"
+                  }
                 }
               },
-              "frame": {
-                "showTitle": true,
-                "title": "¿Se registran más colombianos en países de mayor ingreso?",
-                "showDescription": true,
-                "description": "Cada punto es un país. Recomendado: escala logarítmica en ambos ejes."
+              "data": {
+                "queryName": "main_query"
               }
             }
           },
@@ -1549,7 +1563,10 @@
               "frame": {
                 "showDescription": true,
                 "showTitle": true,
-                "title": "Indicadores socioeconómicos por país"
+                "title": {
+                  "value": "Indicadores socioeconómicos por país",
+                  "fields": []
+                }
               },
               "version": 2,
               "widgetType": "table",
@@ -1622,7 +1639,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 4
+            "height": 5
           }
         },
         {
@@ -1660,7 +1677,7 @@
           },
           "position": {
             "x": 0,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -1700,7 +1717,7 @@
           },
           "position": {
             "x": 2,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -1740,7 +1757,7 @@
           },
           "position": {
             "x": 4,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -1780,7 +1797,7 @@
           },
           "position": {
             "x": 6,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -1820,7 +1837,7 @@
           },
           "position": {
             "x": 8,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -1860,7 +1877,7 @@
           },
           "position": {
             "x": 10,
-            "y": 4,
+            "y": 5,
             "width": 2,
             "height": 3
           }
@@ -1996,7 +2013,7 @@
           },
           "position": {
             "x": 0,
-            "y": 7,
+            "y": 8,
             "width": 12,
             "height": 3
           }
@@ -2031,7 +2048,7 @@
             "x": 0,
             "y": 0,
             "width": 12,
-            "height": 3
+            "height": 4
           }
         },
         {
@@ -2063,7 +2080,7 @@
           },
           "position": {
             "x": 0,
-            "y": 3,
+            "y": 4,
             "width": 6,
             "height": 4
           }
@@ -2100,7 +2117,7 @@
           },
           "position": {
             "x": 6,
-            "y": 3,
+            "y": 4,
             "width": 6,
             "height": 4
           }
@@ -2133,7 +2150,7 @@
           },
           "position": {
             "x": 0,
-            "y": 7,
+            "y": 8,
             "width": 6,
             "height": 4
           }
@@ -2168,7 +2185,7 @@
           },
           "position": {
             "x": 6,
-            "y": 7,
+            "y": 8,
             "width": 6,
             "height": 4
           }
@@ -2202,7 +2219,7 @@
           },
           "position": {
             "x": 0,
-            "y": 11,
+            "y": 12,
             "width": 6,
             "height": 4
           }
@@ -2235,7 +2252,7 @@
           },
           "position": {
             "x": 6,
-            "y": 11,
+            "y": 12,
             "width": 6,
             "height": 4
           }
